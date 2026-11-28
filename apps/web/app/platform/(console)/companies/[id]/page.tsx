@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { Banner } from '@/components/ui';
 import Modal from '@/components/Modal';
 import { mb } from '@/components/PlatformStorage';
@@ -31,6 +31,17 @@ export default function CompanyPage() {
   const [notes, setNotes] = useState('');
   const [suspending, setSuspending] = useState(false);
   const [reason, setReason] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [delBusy, setDelBusy] = useState(false);
+  const router = useRouter();
+  const remove = async () => {
+    setDelBusy(true); setErr('');
+    try {
+      await papi(`/api/platform/companies/${id}`, { method: 'DELETE', body: { confirm } });
+      router.push('/platform/companies');
+    } catch (e: any) { setErr(e.message); setDeleting(false); } finally { setDelBusy(false); }
+  };
   const load = () => papi<Detail>(`/api/platform/companies/${id}`).then((r) => { setD(r); setNotes(r.company.platform_notes ?? ''); }).catch((e) => setErr(e.message));
   useEffect(() => {
     load();
@@ -160,9 +171,28 @@ export default function CompanyPage() {
             </ul>
             <p className="muted small" style={{ margin: 0 }}>Account ID <code>{c.id}</code></p>
           </section>
+          <section className="card cs-card cs-danger">
+            <h2>Delete company</h2>
+            <p className="muted small" style={{ marginTop: -4 }}>Removes the company and everything in it: people, events, time, pay and uploaded files. This can’t be undone. To only block sign-ins, suspend it instead.</p>
+            <button className="btn danger" onClick={() => { setConfirm(''); setDeleting(true); }}>Delete company…</button>
+          </section>
         </div>
       </div>
 
+      {deleting && (
+        <Modal title={`Delete ${c.name}?`} onClose={() => setDeleting(false)}>
+          <p>This permanently deletes <b>{c.name}</b>: {num(s.people)} people, {num(s.events)} events, all their time, pay, messages and {mb(s.file_bytes)} of files. Everyone there is signed out for good.</p>
+          <p className="muted small">It can’t be undone from here. A copy stays in the nightly database backups until they age out.</p>
+          <label>
+            Type <b>{c.name}</b> to confirm
+            <input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoFocus autoComplete="off" aria-label="Company name to confirm" />
+          </label>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn ghost" onClick={() => setDeleting(false)}>Cancel</button>
+            <button className="btn danger-solid" disabled={delBusy || confirm.trim().toLowerCase() !== c.name.trim().toLowerCase()} onClick={remove}>{delBusy ? 'Deleting…' : 'Delete forever'}</button>
+          </div>
+        </Modal>
+      )}
       {suspending && (
         <Modal title={`Suspend ${c.name}?`} onClose={() => setSuspending(false)}>
           <p className="muted">Everyone at this company is signed out and can&apos;t sign in until you lift the suspension. Nothing is deleted.</p>

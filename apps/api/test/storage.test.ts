@@ -240,3 +240,52 @@ test('platform: separate console accounts, dashboard, companies (plan, notes, su
   await mods.storage.adminPool().query("DELETE FROM platform_settings WHERE key = 'storage'");
   mods.storage.apply(null);
 });
+
+test('platform: create a company with its first admin, and delete a company with everything in it', async () => {
+  const ops = (await platformAdmin(`ops-co-${run}@test.example`)).cookie;
+  const { storage, withTenant } = mods;
+  const email = `newco-admin-${run}@test.example`;
+
+  // create: company + admin (no password yet) + invite link; console-only
+  const tenantCookie = (await register(`notops-${run}@test.example`)).cookie;
+  assert.equal((await call(tenantCookie, 'POST', '/api/platform/companies', { name: 'X', adminName: 'Y', adminEmail: 'y@test.example' })).status, 401);
+  assert.equal((await call(ops, 'POST', '/api/platform/companies', { name: `Acme ${run}`, adminName: 'Pat', adminEmail: email, timezone: 'Mars/Base' })).status, 400);
+  const mk = await call(ops, 'POST', '/api/platform/companies', { name: `Acme ${run}`, plan: 'starter', timezone: 'America/Chicago', adminName: 'Pat Admin', adminEmail: email, notes: 'Signed 12-month contract' });
+  assert.equal(mk.status, 201, mk.text);
+  assert.equal((await call(ops, 'POST', '/api/platform/companies', { name: `Acme ${run}`, adminName: 'Pat', adminEmail: `other-${run}@test.example` })).status, 409);
+  assert.equal((await call(ops, 'POST', '/api/platform/companies', { name: `Other ${run}`, adminName: 'Pat', adminEmail: email })).status, 409);
+  const co = (await call(ops, 'GET', `/api/platform/companies/${mk.json.id}`)).json;
+  assert.deepEqual([co.company.plan, co.company.platform_notes, co.staff[0].email], ['starter', 'Signed 12-month contract', email]);
+  assert.equal((await call(null, 'POST', '/api/auth/login', { email, password: 'password123' })).status, 401);
+  const token = new URL(mk.json.link).searchParams.get('token')!;
+  assert.equal((await call(null, 'POST', '/api/auth/reset', { token, password: 'acme-pass-123' })).status, 200);
+  const li = await call(null, 'POST', '/api/auth/login', { email, password: 'acme-pass-123' });
+  assert.equal(li.status, 200, li.text);
+  const cookie = `lo_token=${li.res.cookies.find((x: any) => x.name === 'lo_token')!.value}`;
+  const me = (await call(cookie, 'GET', '/api/auth/me')).json.user;
+  assert.deepEqual([me.role, me.company], ['admin', `Acme ${run}`]);
+
+  // some data and a file in it
+  await call(cookie, 'POST', '/api/crew', { name: 'Acme Crew', email: `acme-crew-${run}@test.example`, password: 'password123' });
+  const ch = (await call(cookie, 'POST', '/api/chat/channels', { name: 'Crew', memberIds: [] })).json.id;
+  const up = await call(cookie, 'POST', `/api/chat/channels/${ch}/files?filename=a.png`, PNG, { 'content-type': 'application/octet-stream' });
+  const key = (await withTenant(mk.json.id, (c: any) => c.query('SELECT storage_key FROM chat_attachments WHERE id = $1', [up.json.message.files[0].id]))).rows[0].storage_key;
+  assert.deepEqual(await storage.getBuffer('chat', key), PNG);
+
+  // delete: the name must be typed; then the company, its people and files are gone
+  assert.equal((await call(ops, 'DELETE', `/api/platform/companies/${mk.json.id}`, { confirm: 'Acme' })).status, 400);
+  const del = await call(ops, 'DELETE', `/api/platform/companies/${mk.json.id}`, { confirm: ` acme ${run} ` });
+  assert.equal(del.status, 200, del.text);
+  assert.deepEqual(del.json.deleted, { people: 2, events: 0, files: 1 });
+  assert.equal((await call(ops, 'GET', `/api/platform/companies/${mk.json.id}`)).status, 404);
+  assert.ok(!(await call(ops, 'GET', '/api/platform/companies')).json.companies.some((c: any) => c.id === mk.json.id));
+  assert.equal((await call(null, 'POST', '/api/auth/login', { email, password: 'acme-pass-123' })).status, 401);
+  assert.equal((await call(cookie, 'GET', '/api/events')).status, 401);
+  await assert.rejects(storage.getBuffer('chat', key));
+  const log = (await call(ops, 'GET', '/api/platform/audit')).json.entries;
+  const gone = log.find((e: any) => e.action === 'company.delete' && e.detail.companyId === mk.json.id);
+  assert.equal(gone.company, `Acme ${run}`);
+  assert.ok(log.some((e: any) => e.action === 'company.create' && e.detail.admin === email));
+  // the email can be used again
+  assert.equal((await call(ops, 'POST', '/api/platform/companies', { name: `Acme Two ${run}`, adminName: 'Pat', adminEmail: email })).status, 201);
+});

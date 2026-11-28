@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Banner } from '@/components/ui';
 import { mb } from '@/components/PlatformStorage';
 import { ago, CoAvatar, Head, num, papi, planLabel } from '@/components/platform/Console';
+import NewCompany from '@/components/platform/NewCompany';
 
 type Company = {
   id: string; name: string; plan: string; created_at: string; suspended_at: string | null; suspended_reason: string | null;
@@ -22,9 +23,10 @@ export default function Companies() {
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState<Sort>('newest');
   const [shown, setShown] = useState(100);
-  useEffect(() => {
-    papi<{ companies: Company[]; plans: string[] }>('/api/platform/companies').then((r) => { setList(r.companies); setPlans(r.plans); }).catch((e) => setErr(e.message));
-  }, []);
+  const [adding, setAdding] = useState(false);
+  const load = () => papi<{ companies: Company[]; plans: string[] }>('/api/platform/companies').then((r) => { setList(r.companies); setPlans(r.plans); }).catch((e) => setErr(e.message));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, []);
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -49,7 +51,10 @@ export default function Companies() {
 
   return (
     <>
-      <Head title="Companies" sub={list ? `${num(counts.all)} companies · ${counts.quiet} quiet · ${counts.suspended} suspended` : 'Every company on LaborOps.'} />
+      <Head title="Companies" sub={list ? `${num(counts.all)} companies · ${counts.quiet} quiet · ${counts.suspended} suspended` : 'Every company on LaborOps.'}>
+        <button className="btn primary" onClick={() => setAdding(true)}>+ New company</button>
+      </Head>
+      {adding && <NewCompany plans={plans} onClose={() => setAdding(false)} onCreated={load} />}
       {err && <Banner onClose={() => setErr('')}>{err}</Banner>}
       <section className="card cs-card">
         <div className="cs-filters">

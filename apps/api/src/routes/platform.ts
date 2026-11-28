@@ -1,10 +1,14 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { forgetSuspension } from '../auth';
+import crypto from 'node:crypto';
+import { forgetSuspension, forgetUser } from '../auth';
+import { withTenant, audit as tenantAudit } from '../db';
+import { billingSettings } from '../billing';
+import { sendInvite } from '../notify/tokens';
 import { config } from '../config';
 import {
-  adminPool, effective, ensureBuckets, getObject, localTarget, makeClient, moveFilesToStorage, resolve, saveStorage, savedStorage,
+  adminPool, deleteObject, effective, ensureBuckets, getObject, localTarget, makeClient, moveFilesToStorage, resolve, saveStorage, savedStorage,
   storageEnabled, storageStatus, type BucketKind, type Effective, type S3Target, type SavedStorage,
 } from '../storage';
 import { nightly } from '../backup';
@@ -307,6 +311,69 @@ export async function platformRoutes(app: FastifyInstance) {
     return { company: t, stats: { ...s, file_bytes: Number(s.file_bytes) }, staff, integrations, activity, recent, history, plans: PLANS };
   });
 
+  // New company with its first admin, who gets an email to set their password (the link is also shown to copy).
+  const createBody = z.object({
+    name: z.string().trim().min(2).max(100),
+    plan: z.enum(PLANS).default('trial'),
+    timezone: z.string().trim().min(3).max(64).default('America/Denver'),
+    adminName: z.string().trim().min(1).max(100),
+    adminEmail: z.string().trim().toLowerCase().email().max(200),
+    notes: z.string().trim().max(5000).optional(),
+  });
+  app.post('/api/platform/companies', { preHandler: platform }, async (req, reply) => {
+    const b = createBody.parse(req.body);
+    try { new Intl.DateTimeFormat('en-US', { timeZone: b.timezone }); } catch { return reply.code(400).send({ error: 'Unknown time zone' }); }
+    if ((await db().query('SELECT 1 FROM auth_find_user($1)', [b.adminEmail])).rowCount)
+      return reply.code(409).send({ error: 'That email already has a LaborOps account. Use a different email for the admin.' });
+    if ((await rows('SELECT 1 FROM tenants WHERE lower(name) = lower($1)', [b.name])).length)
+      return reply.code(409).send({ error: 'A company with that name already exists.' });
+    const tenantId = crypto.randomUUID();
+    const userId = crypto.randomUUID();
+    const slug = `${b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'company'}-${crypto.randomBytes(3).toString('hex')}`;
+    const trialDays = (await billingSettings()).trialDays;
+    const unusable = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    const link = await withTenant(tenantId, async (c) => {
+      await c.query(
+        `INSERT INTO tenants (id, name, slug, plan, timezone, platform_notes, trial_ends_at)
+         VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $4 = 'trial' THEN now() + make_interval(days => $7) END)`,
+        [tenantId, b.name, slug, b.plan, b.timezone, b.notes || null, trialDays],
+      );
+      // A random password nobody knows: the admin chooses their own from the invite link.
+      await c.query("INSERT INTO users (id, tenant_id, email, name, role, password_hash) VALUES ($1,$2,$3,$4,'admin',$5)", [userId, tenantId, b.adminEmail, b.adminName, unusable]);
+      await tenantAudit(c, tenantId, null, 'tenant.create', 'tenant', tenantId, { slug, by: 'platform' });
+      return sendInvite(c, tenantId, { id: userId, email: b.adminEmail, name: b.adminName });
+    });
+    await audit(req.platformUser!.id, 'company.create', tenantId, { company: b.name, plan: b.plan, admin: b.adminEmail });
+    return reply.code(201).send({ id: tenantId, link, expiresDays: 7 });
+  });
+
+  // Delete a company and everything in it (people, events, time, files). Type the company's name to confirm.
+  app.delete('/api/platform/companies/:id', { preHandler: platform }, async (req, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const b = z.object({ confirm: z.string() }).parse(req.body ?? {});
+    const t = (await rows('SELECT id, name, plan FROM tenants WHERE id = $1', [id]))[0];
+    if (!t) return reply.code(404).send({ error: 'Company not found' });
+    if (b.confirm.trim().toLowerCase() !== String(t.name).trim().toLowerCase())
+      return reply.code(400).send({ error: 'Type the company’s name exactly to delete it.' });
+    const counts = (await rows(
+      `SELECT (SELECT count(*)::int FROM users WHERE tenant_id = $1) AS people, (SELECT count(*)::int FROM events WHERE tenant_id = $1) AS events`, [id]))[0];
+    const files = [
+      ...(await rows('SELECT storage_key AS key FROM chat_attachments WHERE tenant_id = $1 AND storage_key IS NOT NULL', [id])).map((r) => ({ kind: 'chat' as BucketKind, key: r.key as string })),
+      ...(await rows('SELECT storage_key AS key FROM cert_files WHERE tenant_id = $1 AND storage_key IS NOT NULL', [id])).map((r) => ({ kind: 'documents' as BucketKind, key: r.key as string })),
+    ];
+    // Block sign-ins first, then remove everything; every company table cascades from tenants.
+    await db().query("UPDATE tenants SET suspended_at = COALESCE(suspended_at, now()), suspended_reason = 'Being deleted' WHERE id = $1", [id]);
+    forgetSuspension(id);
+    const people = (await rows('SELECT id FROM users WHERE tenant_id = $1', [id])).map((r) => r.id as string);
+    await db().query('DELETE FROM tenants WHERE id = $1', [id]);
+    forgetSuspension(id);
+    for (const uid of people) forgetUser(uid); // open sessions stop working right away
+    await audit(req.platformUser!.id, 'company.delete', null, { company: t.name, companyId: id, plan: t.plan, people: counts.people, events: counts.events, files: files.length });
+    // Uploaded files go after the data (best effort; the nightly backups keep earlier copies until they age out).
+    if (storageEnabled()) for (const f of files) await deleteObject(f.kind, f.key);
+    return { ok: true, deleted: { ...counts, files: files.length } };
+  });
+
   app.patch('/api/platform/companies/:id', { preHandler: platform }, async (req, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const b = z.object({ name: z.string().trim().min(2).max(100).optional(), plan: z.enum(PLANS).optional(), notes: z.string().max(5000).nullable().optional() }).parse(req.body);
@@ -373,7 +440,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const { before } = z.object({ before: z.coerce.number().int().optional() }).parse(req.query);
     return {
       entries: await rows(
-        `SELECT a.id, a.action, a.detail, a.created_at, a.tenant_id, t.name AS company, p.name AS actor, p.email AS actor_email
+        `SELECT a.id, a.action, a.detail, a.created_at, a.tenant_id, COALESCE(t.name, a.detail->>'company') AS company, p.name AS actor, p.email AS actor_email
            FROM platform_audit a LEFT JOIN tenants t ON t.id = a.tenant_id LEFT JOIN platform_users p ON p.id = a.actor_id
           WHERE ($1::bigint IS NULL OR a.id < $1) ORDER BY a.id DESC LIMIT 100`,
         [before ?? null],
