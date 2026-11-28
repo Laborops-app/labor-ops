@@ -3388,3 +3388,16 @@ details.card.profile-fold > summary::before { content: none; }
 .tp-over { color: var(--bad); font-weight: 600; }
 .tp-edit td { padding: 0.3rem 0.4rem; }
 .tp-edit input { padding: 0.3rem 0.5rem; font-size: 0.86rem; line-height: 1.4; width: 100%; }
+
+/* Platform console: new company / delete company */
+.cs-form { display: grid; gap: 12px; }
+.cs-form label { display: grid; gap: 4px; }
+.cs-form-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cs-fieldset { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 4px; margin: 0; display: grid; gap: 8px; }
+.cs-fieldset legend { font-weight: 700; padding: 0 4px; }
+.cs-fieldset p { margin: 0 0 6px; }
+.cs-link-row { display: flex; gap: 8px; margin: 4px 0 12px; }
+.cs-link-row input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.cs-danger { border-color: color-mix(in srgb, var(--bad) 35%, var(--border)); }
+.cs-danger h2 { color: var(--bad); }
+@media (max-width: 560px) { .cs-form-2 { grid-template-columns: 1fr; } }

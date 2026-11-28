@@ -24,6 +24,7 @@ export async function sendInvite(c: PoolClient, tenantId: string, u: { id: strin
     body: `Hi ${u.name.split(' ')[0]},\n\n${company} added you to LaborOps, where you'll see your shifts, clock in and out, and get schedule updates.\n\nUse the button below to choose your password. This link works for 7 days.`,
     link: `${config.appUrl}/reset?token=${raw}&invite=1`, linkLabel: 'Set my password',
   });
+  return `${config.appUrl}/reset?token=${raw}&invite=1`;
 }
 
 export async function sendReset(c: PoolClient, tenantId: string, u: { id: string; email: string; name: string }) {
