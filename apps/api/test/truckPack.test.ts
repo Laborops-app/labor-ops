@@ -5,7 +5,7 @@ import { migrate } from '../src/migrate';
 import { buildApp } from '../src/app';
 import { pool } from '../src/db';
 import { closeAdminPool } from '../src/storage';
-import { BUILTIN_CASES } from '../src/truckPack';
+import { BUILTIN_CASES, problems, DEFAULT_RESTRAINT_SETTINGS } from '../src/truckPack';
 
 let app: FastifyInstance;
 const run = Date.now().toString(36);
@@ -90,6 +90,26 @@ test('truck pack: starter library, plan save with version check, PDF, copy and d
   assert.equal(list.json.plans.length, 1);
   assert.equal(list.json.plans[0].caseCount, 5);
 
+  // straps, load bars, their spacing and locked cases are saved with the plan (and default sensibly)
+  assert.deepEqual(saved.json.plan.restraints, []);
+  assert.equal(saved.json.plan.restraintSettings.barT, 2);
+  const withR = await call(a, 'PUT', `/api/truck-pack/plans/${plan.id}`, {
+    ...body, version: 2, items: [{ ...item('a1', ks28, 0, 0), locked: true }, { ...item('a2', full, 34, 0, 4) }],
+    restraints: [{ uid: 'r1', kind: 'strap', x: 32 }, { uid: 'r2', kind: 'bar', x: 58 }],
+    restraintSettings: { barT: 2.5, strapT: 1, barEvery: 10, strapEvery: 0, auto: false },
+  });
+  assert.equal(withR.status, 200, JSON.stringify(withR.json));
+  assert.equal(withR.json.plan.items[0].locked, true);
+  assert.deepEqual(withR.json.plan.restraints.map((r: any) => r.kind), ['strap', 'bar']);
+  assert.equal(withR.json.plan.restraintSettings.barT, 2.5);
+  assert.equal(withR.json.plan.restraintSettings.auto, false);
+  // a save without restraints keeps the ones already there
+  const keep = await call(a, 'PUT', `/api/truck-pack/plans/${plan.id}`, { ...body, version: 3 });
+  assert.equal(keep.json.plan.restraints.length, 2);
+  body.version = 4;
+  assert.equal((await call(a, 'PUT', `/api/truck-pack/plans/${plan.id}`, { ...body, restraints: [{ uid: 'x', kind: 'strap', x: 1 }, { uid: 'x', kind: 'bar', x: 9 }] })).status, 400);
+  assert.equal((await call(a, 'PUT', `/api/truck-pack/plans/${plan.id}`, { ...body, restraints: [{ uid: 'x', kind: 'rope', x: 1 }] })).status, 400);
+
   const pdf = await call(a, 'GET', `/api/truck-pack/plans/${plan.id}/pdf`);
   assert.equal(pdf.status, 200);
   assert.equal(pdf.headers['content-type'], 'application/pdf');
@@ -100,6 +120,8 @@ test('truck pack: starter library, plan save with version check, PDF, copy and d
   assert.equal(copy.status, 201);
   assert.equal(copy.json.plan.name, 'Arena run (copy)');
   assert.equal(copy.json.plan.items.length, 2);
+  assert.equal(copy.json.plan.restraints.length, 2);
+  assert.equal(copy.json.plan.restraintSettings.barT, 2.5);
 
   // editing the library later does not change a saved plan's copy of the case
   assert.equal((await call(a, 'PATCH', `/api/truck-pack/case-types/${full.id}`, { weight: 300 })).json.caseType.weight, 300);
@@ -158,4 +180,13 @@ test('truck pack: plans are per company and closed to crew', async () => {
   assert.equal((await call(crew, 'GET', '/api/truck-pack')).status, 403);
   assert.equal((await call(crew, 'GET', `/api/truck-pack/plans/${p.id}`)).status, 403);
   assert.equal((await call(null, 'GET', '/api/truck-pack')).status, 401);
+});
+
+test('truck pack: a case sitting on a strap or load bar is flagged', () => {
+  const k = { caseTypeId: null, name: 'Full', code: 'FULL', cw: 24, cl: 48, ch: 26, lb: 250, color: '#4C9AFF', cart: false, stackable: true };
+  const d = { length: 630, width: 100, height: 108 };
+  const items = [{ ...k, uid: 'a', x: 0, y: 0, l: 24, w: 48, q: 1 }, { ...k, uid: 'b', x: 26, y: 0, l: 24, w: 48, q: 1 }];
+  assert.equal(problems(items, d, [{ uid: 'r', kind: 'bar', x: 24 }], DEFAULT_RESTRAINT_SETTINGS).size, 0); // 24..26 is clear
+  const bad = problems(items, d, [{ uid: 'r', kind: 'bar', x: 25 }], DEFAULT_RESTRAINT_SETTINGS);
+  assert.ok(bad.has('b') && bad.has('r') && !bad.has('a'));
 });
