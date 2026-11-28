@@ -8,17 +8,17 @@ import Skeleton from '@/components/Skeleton';
 import { api } from '@/lib/api';
 import { useTabTitle } from '@/lib/tabs';
 import TruckPackEditor from '@/components/truckpack/Editor';
-import type { CaseType, Plan, Truck } from '@/lib/truckPack';
+import type { CaseType, Department, Plan, Truck } from '@/lib/truckPack';
 
 function Body() {
   const { id } = useParams<{ id: string }>();
-  const [data, setData] = useState<{ plan: Plan; trucks: Truck[]; cases: CaseType[] } | null>(null);
+  const [data, setData] = useState<{ plan: Plan; trucks: Truck[]; cases: CaseType[]; departments: Department[] } | null>(null);
   const [title, setTitle] = useState<string | null>(null);
   const [error, setError] = useState('');
   useTabTitle(title);
   useEffect(() => {
     setData(null);
-    api<{ plan: Plan; trucks: Truck[]; cases: CaseType[] }>(`/api/truck-pack/plans/${id}`)
+    api<{ plan: Plan; trucks: Truck[]; cases: CaseType[]; departments: Department[] }>(`/api/truck-pack/plans/${id}`)
       .then((r) => { setData(r); setTitle(r.plan.name); })
       .catch((e) => setError(e.message));
   }, [id]);
@@ -29,7 +29,7 @@ function Body() {
         <Link href="/truck-pack">Truck pack</Link>
         {data.plan.eventId && <> · <Link href={`/events/${data.plan.eventId}`}>{data.plan.eventName ?? 'Event'}</Link></>}
       </p>
-      <TruckPackEditor key={data.plan.id} initial={data.plan} trucks={data.trucks} cases={data.cases} onSaved={(p) => setTitle(p.name)} />
+      <TruckPackEditor key={data.plan.id} initial={data.plan} trucks={data.trucks} cases={data.cases} departments={data.departments} onSaved={(p) => setTitle(p.name)} />
     </>
   );
 }
