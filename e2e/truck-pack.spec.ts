@@ -29,9 +29,11 @@ test('truck pack: build a load plan and download the load sheet', async ({ page 
 
   // drag a case from the library onto the floor, near the rear doors
   const floor = page.locator('.tp-floor');
+  await floor.scrollIntoViewIfNeeded();
   const box = (await floor.boundingBox())!;
   await page.getByLabel('Find a case').fill('half');
-  await expect(page.locator('.tp-case')).toHaveCount(1);
+  await expect(page.locator('.tp-case:not(.tp-rcase)')).toHaveCount(1);
+  await floor.scrollIntoViewIfNeeded();
   await page.locator('.tp-case', { hasText: 'Half case' }).dragTo(floor, { targetPosition: { x: box.width - 40, y: 30 } });
   await page.getByLabel('Find a case').fill('');
   await expect(page.locator('.tp-item')).toHaveCount(4);
@@ -60,20 +62,58 @@ test('truck pack: build a load plan and download the load sheet', async ({ page 
   const total = page.locator('.tp-stat', { hasText: 'Total weight' }).locator('b');
   await expect(total).toHaveText(`${(2 * 275 + 2 * 814 + 120).toLocaleString('en-US')} lb`);
 
-  // auto-pack keeps every case
-  await page.getByRole('button', { name: 'Auto-pack' }).click();
+  // auto-pack keeps every case (and adds straps and load bars between rows)
+  await page.getByRole('button', { name: 'Auto-pack', exact: true }).click();
   await expect(loaded).toHaveText('5');
+  await expect(page.locator('.tp-band').first()).toBeVisible();
+
+  // rotate a stack 90° with R, then lock it with L
+  const fullStack = page.locator('.tp-item', { hasText: 'FULL' });
+  await fullStack.click();
+  const foot = page.locator('.tp-dl dd').first();
+  const before = (await foot.textContent())!;
+  await fullStack.press('r');
+  await expect(foot).not.toHaveText(before);
+  await fullStack.press('l');
+  await expect(fullStack).toHaveClass(/locked/);
+
+  // a strap added by hand counts toward the floor lost to straps and bars
+  const bands = await page.locator('.tp-band').count();
+  await page.getByRole('button', { name: 'Add a ratchet strap behind the last row' }).click();
+  await expect(page.locator('.tp-band')).toHaveCount(bands + 1);
+  await expect(page.locator('.tp-stat', { hasText: 'Lost to straps' })).toContainText('strap');
+
+  // Optimize tries many layouts and keeps the best (or says the current one is already best); locked stacks stay put
+  const lockedBox = (await fullStack.boundingBox())!;
+  await page.getByRole('button', { name: 'Optimize', exact: true }).click();
+  await expect(page.getByText(/Optimized: best of \d+ layouts|none beat yours/).first()).toBeVisible();
+  expect(Math.round((await fullStack.boundingBox())!.x)).toBe(Math.round(lockedBox.x));
+  await expect(loaded).toHaveText('5');
+  await expect(page.locator('.tp-stat', { hasText: 'Issues' })).toContainText('0 overlapping');
 
   // it saves on its own; reloading shows the same plan
   await expect(page.getByText('All changes saved')).toBeVisible({ timeout: 10_000 });
   await page.reload();
   await expect(page.locator('.tp-stat', { hasText: 'Cases loaded' }).locator('b')).toHaveText('5');
+  await expect(page.locator('.tp-item.locked')).toHaveCount(1);
+  expect(await page.locator('.tp-band').count()).toBeGreaterThan(0);
   const lib = await api<{ cases: { builtinKey: string; weight: number }[] }>(page, 'GET', '/api/truck-pack');
   expect(lib.cases.find((c) => c.builtinKey === 'std:full')!.weight).toBe(275);
 
   // the 3D view draws every stack
   await page.getByRole('button', { name: '3D', exact: true }).click();
-  await expect(page.locator('.tp-box')).toHaveCount(4);
+  await expect(page.locator('.tp-box:not(.rb)')).toHaveCount(4);
+  await expect(page.locator('.tp-box.rb').first()).toBeAttached();
+  // move around the trailer: a preset, then drag to orbit
+  await page.getByRole('button', { name: 'From the doors' }).click();
+  await expect(page.getByText('looking in from the rear doors')).toBeVisible();
+  await page.locator('.tp-3dwrap').scrollIntoViewIfNeeded();
+  const wrap = (await page.locator('.tp-3dwrap').boundingBox())!;
+  await page.mouse.move(wrap.x + 30, wrap.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(wrap.x + 230, wrap.y + 20, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByText(/custom view · turned/)).toBeVisible();
   if (process.env.TP_SHOTS) await page.screenshot({ path: `${process.env.TP_SHOTS}/truck-3d.png`, fullPage: true });
   await page.getByRole('button', { name: 'Plan + side' }).click();
   if (process.env.TP_SHOTS) await page.screenshot({ path: `${process.env.TP_SHOTS}/truck-plan.png`, fullPage: true });

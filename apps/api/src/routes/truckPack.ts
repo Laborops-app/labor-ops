@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { withTenant, audit } from '../db';
 import { guard } from '../auth';
-import { addBuiltinCases, ensureStarterLibrary, itemSchema, unplacedSchema, totals, truckDims, CATEGORY_ORDER, type Item, type Unplaced } from '../truckPack';
+import { addBuiltinCases, ensureStarterLibrary, itemSchema, unplacedSchema, restraintSchema, restraintSettingsSchema, totals, truckDims, CATEGORY_ORDER, DEFAULT_RESTRAINT_SETTINGS, type Item, type Unplaced, type Restraint, type RestraintSettings } from '../truckPack';
 import { renderTruckPackPdf } from '../truckPackPdf';
 
 const uuid = z.string().uuid();
@@ -21,7 +21,10 @@ const planSummary = (r: any) => ({
   length: n(r.length_in), width: n(r.width_in), height: n(r.height_in), payload: n(r.payload_lb),
   caseCount: r.case_count, weight: n(r.weight_lb), updatedAt: r.updated_at, updatedBy: r.updated_by_name ?? null,
 });
-const planOut = (r: any) => ({ ...planSummary(r), items: r.items as Item[], unplaced: r.unplaced as Unplaced[], notes: r.notes, version: r.version });
+const planOut = (r: any) => ({
+  ...planSummary(r), items: r.items as Item[], unplaced: r.unplaced as Unplaced[], notes: r.notes, version: r.version,
+  restraints: (r.restraints ?? []) as Restraint[], restraintSettings: { ...DEFAULT_RESTRAINT_SETTINGS, ...(r.restraint_settings ?? {}) } as RestraintSettings,
+});
 
 const PLAN_SELECT = `SELECT p.*, e.name AS event_name, u.name AS updated_by_name
   FROM load_plans p LEFT JOIN events e ON e.id = p.event_id LEFT JOIN users u ON u.id = p.updated_by`;
@@ -53,6 +56,8 @@ const planBody = z.object({
   items: z.array(itemSchema).max(800),
   unplaced: z.array(unplacedSchema).max(200),
   notes: z.string().max(4000).nullable().optional(),
+  restraints: z.array(restraintSchema).max(200).optional(),
+  restraintSettings: restraintSettingsSchema.optional(),
   version: z.number().int().min(1),
 });
 
@@ -103,6 +108,7 @@ export async function truckPackRoutes(app: FastifyInstance) {
     const b = planBody.parse(req.body);
     const uids = new Set(b.items.map((i) => i.uid));
     if (uids.size !== b.items.length) return reply.code(400).send({ error: 'items: each placed case needs its own uid' });
+    if (new Set((b.restraints ?? []).map((r) => r.uid)).size !== (b.restraints ?? []).length) return reply.code(400).send({ error: 'restraints: each strap or load bar needs its own uid' });
     const r = await withTenant(req.user.tid, async (c) => {
       const cur = (await c.query('SELECT version FROM load_plans WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!cur) return { code: 404, error: 'Load plan not found' };
@@ -115,10 +121,12 @@ export async function truckPackRoutes(app: FastifyInstance) {
       const t = totals(b.items);
       await c.query(
         `UPDATE load_plans SET name = $2, event_id = $3, truck_id = $4, truck_name = $5, length_in = $6, width_in = $7, height_in = $8, payload_lb = $9,
-           items = $10, unplaced = $11, notes = $12, case_count = $13, weight_lb = $14, version = version + 1, updated_by = $15, updated_at = now()
+           items = $10, unplaced = $11, notes = $12, case_count = $13, weight_lb = $14, version = version + 1, updated_by = $15, updated_at = now(),
+           restraints = COALESCE($16::jsonb, restraints), restraint_settings = COALESCE($17::jsonb, restraint_settings)
          WHERE id = $1`,
         [id, b.name, b.eventId ?? null, b.truckId ?? null, b.truckName, b.length, b.width, b.height, b.payload,
-          JSON.stringify(b.items), JSON.stringify(b.unplaced), b.notes?.trim() || null, t.count, t.weight, req.user.sub],
+          JSON.stringify(b.items), JSON.stringify(b.unplaced), b.notes?.trim() || null, t.count, t.weight, req.user.sub,
+          b.restraints ? JSON.stringify(b.restraints) : null, b.restraintSettings ? JSON.stringify(b.restraintSettings) : null],
       );
       return { code: 200, plan: planOut((await c.query(`${PLAN_SELECT} WHERE p.id = $1`, [id])).rows[0]) };
     });
@@ -133,10 +141,10 @@ export async function truckPackRoutes(app: FastifyInstance) {
       if (!src) return null;
       if (b.eventId && !(await c.query('SELECT 1 FROM events WHERE id = $1', [b.eventId])).rowCount) return null;
       const p = (await c.query(
-        `INSERT INTO load_plans (tenant_id, name, event_id, truck_id, truck_name, length_in, width_in, height_in, payload_lb, items, unplaced, notes, case_count, weight_lb, created_by, updated_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15) RETURNING id`,
+        `INSERT INTO load_plans (tenant_id, name, event_id, truck_id, truck_name, length_in, width_in, height_in, payload_lb, items, unplaced, notes, case_count, weight_lb, created_by, updated_by, restraints, restraint_settings)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16,$17) RETURNING id`,
         [req.user.tid, b.name ?? `${src.name} (copy)`.slice(0, 120), b.eventId !== undefined ? b.eventId : src.event_id, src.truck_id, src.truck_name, src.length_in, src.width_in, src.height_in, src.payload_lb,
-          JSON.stringify(src.items), JSON.stringify(src.unplaced), src.notes, src.case_count, src.weight_lb, req.user.sub],
+          JSON.stringify(src.items), JSON.stringify(src.unplaced), src.notes, src.case_count, src.weight_lb, req.user.sub, JSON.stringify(src.restraints ?? []), JSON.stringify(src.restraint_settings ?? DEFAULT_RESTRAINT_SETTINGS)],
       )).rows[0];
       await audit(c, req.user.tid, req.user.sub, 'load_plan.copy', 'load_plan', p.id, { from: id });
       return planOut((await c.query(`${PLAN_SELECT} WHERE p.id = $1`, [p.id])).rows[0]);
@@ -163,7 +171,7 @@ export async function truckPackRoutes(app: FastifyInstance) {
       const p = planOut(row);
       return {
         name: p.name,
-        buf: await renderTruckPackPdf({ company, name: p.name, eventName: p.eventName, truckName: p.truckName, length: p.length, width: p.width, height: p.height, payload: p.payload, items: p.items, unplaced: p.unplaced, notes: p.notes, updatedAt: new Date(p.updatedAt) }),
+        buf: await renderTruckPackPdf({ company, name: p.name, eventName: p.eventName, truckName: p.truckName, length: p.length, width: p.width, height: p.height, payload: p.payload, items: p.items, unplaced: p.unplaced, notes: p.notes, updatedAt: new Date(p.updatedAt), restraints: p.restraints, restraintSettings: p.restraintSettings }),
       };
     });
     if (!pdf) return reply.code(404).send({ error: 'Load plan not found' });

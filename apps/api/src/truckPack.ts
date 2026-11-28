@@ -81,9 +81,28 @@ export const itemSchema = z.object({
   x: num(-200, 1400), y: num(-200, 400),
   l: num(0.5, 600), w: num(0.5, 600),   // footprint as placed (along the truck, across the truck)
   q: z.number().int().min(1).max(60),    // cases in the stack
+  locked: z.boolean().optional(),        // kept in place by Auto-pack and Optimize
 });
 export const unplacedSchema = z.object({ ...caseCopy, count: z.number().int().min(1).max(5000) });
 export type Item = z.infer<typeof itemSchema>;
+
+/** A strap or load bar: a band across the full width of the truck that cases can't sit on. */
+export const restraintSchema = z.object({ uid: z.string().min(1).max(40), kind: z.enum(['bar', 'strap']), x: num(0, 1200) });
+export const restraintSettingsSchema = z.object({
+  barT: num(0.25, 12), strapT: num(0.25, 12),       // inches of floor each one takes
+  barEvery: num(0, 60), strapEvery: num(0, 60),     // feet between them (0 = none)
+  auto: z.boolean(),                                // add them on Auto-pack and Optimize
+});
+export type Restraint = z.infer<typeof restraintSchema>;
+export type RestraintSettings = z.infer<typeof restraintSettingsSchema>;
+export const DEFAULT_RESTRAINT_SETTINGS: RestraintSettings = { barT: 2, strapT: 1, barEvery: 8, strapEvery: 4, auto: true };
+export const restraintThickness = (r: Restraint, s: RestraintSettings) => (r.kind === 'bar' ? s.barT : s.strapT);
+
+/** Floor taken by straps and load bars. */
+export function restraintLoss(rs: Restraint[], s: RestraintSettings, d: { width: number; height: number }) {
+  const len = rs.reduce((n, r) => n + restraintThickness(r, s), 0);
+  return { bars: rs.filter((r) => r.kind === 'bar').length, straps: rs.filter((r) => r.kind === 'strap').length, len, sqft: (len * d.width) / 144, cuft: (len * d.width * d.height) / 1728 };
+}
 export type Unplaced = z.infer<typeof unplacedSchema>;
 
 export const truckDims = {
@@ -115,8 +134,9 @@ export function rowWeights(items: Item[], length: number, row = 48) {
 }
 
 /** Stacks that overlap another stack or run past a wall or the ceiling. */
-export function problems(items: Item[], d: { length: number; width: number; height: number }) {
+export function problems(items: Item[], d: { length: number; width: number; height: number }, rs: Restraint[] = [], s: RestraintSettings = DEFAULT_RESTRAINT_SETTINGS) {
   const bad = new Set<string>();
+  for (const it of items) for (const r of rs) if (it.x < r.x + restraintThickness(r, s) - 0.01 && it.x + it.l > r.x + 0.01) { bad.add(it.uid); bad.add(r.uid); }
   const hit = (a: Item, b: Item) => a.x < b.x + b.l - 0.01 && a.x + a.l > b.x + 0.01 && a.y < b.y + b.w - 0.01 && a.y + a.w > b.y + 0.01;
   items.forEach((a, i) => {
     if (a.x < -0.01 || a.y < -0.01 || a.x + a.l > d.length + 0.01 || a.y + a.w > d.width + 0.01 || a.q * a.ch > d.height + 0.01) bad.add(a.uid);
