@@ -1752,6 +1752,7 @@ function Body({ me }: { me: Me }) {
                 'divider',
                 ...(rm?.linked && rm.url ? [{ label: 'Open in Rentman', icon: 'link', hint: 'The project in Rentman, in a new tab', onClick: () => { window.open(rm.url!, '_blank', 'noopener'); } }] : []),
                 ...(rm && (rm.connected || rm.linked) ? [{ label: rm.linked && rm.project ? `Rentman · ${rm.project.number ? `#${rm.project.number}` : rm.project.name}` : 'Link a Rentman project', icon: 'link', onClick: () => setSettings('rentman') }] : []),
+                { label: 'Truck pack', icon: 'truck', hint: 'Load plans for this event’s trucks', onClick: () => router.push(`/truck-pack?event=${id}`) },
                 { label: 'Create a quote', icon: 'quote', onClick: () => api<{ quote: { id: string } }>('/api/quotes', { body: { eventId: id } }).then((r) => router.push(`/quotes/${r.quote.id}`)).catch((e) => setError(e.message)) },
                 { label: 'Event chat', icon: 'chat', onClick: () => api<{ id: string }>('/api/chat/channels', { body: { eventId: id } }).then((r) => router.push(`/chat?c=${r.id}`)).catch((e) => setError(e.message)) },
                 { label: 'History', icon: 'update', hint: 'Who changed what: crew, clock-ins, time, pay', onClick: () => setSettings('history') },

@@ -84,6 +84,19 @@ const NAV: { href: string; label: string; roles: Role[]; rates?: boolean; field?
     ),
   },
   {
+    href: '/truck-pack',
+    label: 'Truck pack',
+    roles: ['admin', 'manager'],
+    icon: icon(
+      <>
+        <path d="M2 6h11v10H2zM13 9h4l3 3.5V16h-7z" />
+        <circle cx="6" cy="17.5" r="1.8" />
+        <circle cx="16.5" cy="17.5" r="1.8" />
+        <path d="M5 9h5M5 12h5" />
+      </>,
+    ),
+  },
+  {
     href: '/pipeline',
     label: 'Pipeline',
     roles: ['admin', 'manager', 'hr'],
@@ -389,7 +402,7 @@ export function initials(name: string) {
 }
 
 /** What a tab is called until its page says (an event's name, a customer's name…). */
-const DETAIL: Record<string, string> = { events: 'Event', customers: 'Customer', quotes: 'Quote', crew: 'Crew member', 'my-shifts': 'Shift' };
+const DETAIL: Record<string, string> = { 'truck-pack': 'Load plan', events: 'Event', customers: 'Customer', quotes: 'Quote', crew: 'Crew member', 'my-shifts': 'Shift' };
 function tabTitle(path: string) {
   const [, first, id] = path.split('/');
   if (id) return DETAIL[first] ?? '…';

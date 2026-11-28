@@ -54,6 +54,8 @@ export const PAGE_ROUTES: PageRoute[] = [
   route('/timesheets', () => import('@/app/(app)/timesheets/page')),
   route('/attendance', () => import('@/app/(app)/attendance/page')),
   route('/trainings', () => import('@/app/(app)/trainings/page')),
+  route('/truck-pack/[id]', () => import('@/app/(app)/truck-pack/[id]/page')),
+  route('/truck-pack', () => import('@/app/(app)/truck-pack/page')),
 ];
 
 /** The page for a path and its [params], or null when it is not an app page. */

@@ -41,6 +41,14 @@ docker-compose.yml   The whole stack on one server: Postgres, API, web, Caddy.
   - *Send time off*: time off shows as "not available" in Rentman's planner and is removed there when deleted.
   - *On events*: Rentman invoices (Invoice tab and pipeline cards), project files for the crew on the event (never classified files; optionally one folder), site contacts for leads and on-site coordinators, vehicle and plate on driver shifts, and the equipment list for leads (matched to their department).
 
+**Truck pack** (Truck pack page, and *Truck pack* in an event's ⋯ menu; admins and labor coordinators)
+- Load plans for a 53' trailer, a 26' box truck or any truck in the company's fleet (inside length, width, height and payload limit, edited under Truck pack › Trucks). Each plan keeps the truck size it was packed for.
+- Case library with the standard road cases (eighth to double), CaseLabs 24×48 heights, truck-pack footprints, mixer and utility cases, and **L-Acoustics on their chariots** (KS28 ×4/×3, K1, K1-SB, K2, K3, KARA II, L2, L2D). Companies add custom cases (size, weight, stackable or on a cart) and edit any size or weight; placeholder weights are marked ~ and approximate sizes *.
+- **Drag and drop** cases from the library onto the plan (with a preview that snaps to walls and neighbors, and drops onto a matching stack), drag them around on the floor, arrow keys to nudge, R to rotate, Delete to remove; **+** places a case automatically and stacks matching cases up to the ceiling (carts never stack). **Auto-pack** repacks everything, big footprints first and heavy gear toward the nose; anything that doesn't fit is listed. Undo and redo.
+- Plan view, side view and a **3D view**; color by case or by weight. Weights per case, total against the payload limit, center of gravity (from the nose and side to side), front/rear split and weight per 4 ft row. Overlaps and out-of-bounds stacks are flagged.
+- Saves automatically; if someone else saved the plan in the meantime, the editor says so and lets you load theirs or keep yours.
+- **PDF load sheet**: summary, numbered plan, side view and weight per row on page one, then the load order (nose first) with tick boxes, notes and sign-off lines.
+
 **Time and pay**
 - Crew clock in and out on their phone, with optional GPS geofence, or a coordinator checks them in on site.
 - **Breaks and lunch:** while clocked in, *Break* asks "Break or lunch?". A break keeps the person on the clock (paid) until *End break*. Lunch clocks them out (unpaid); *Back from lunch* clocks them in again on the same shift, with the same location check, or *Done for the day* ends it. A push and text reminds them to clock back in after 45 minutes (Labor rules → Lunch reminder, 0 = off). Breaks need a signal.
