@@ -14,6 +14,7 @@ import { crewToolRoutes } from './routes/crewTools';
 import { eventDocRoutes } from './routes/eventDocs';
 import { autofillRoutes } from './routes/autofill';
 import { staffingRoutes } from './routes/staffing';
+import { truckPackRoutes } from './routes/truckPack';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import jwt from '@fastify/jwt';
@@ -142,5 +143,6 @@ export async function buildApp() {
   await app.register(crewToolRoutes);
   await app.register(qrClockRoutes);
   await app.register(docRoutes);
+  await app.register(truckPackRoutes);
   return app;
 }
