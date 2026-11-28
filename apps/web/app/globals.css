@@ -3274,19 +3274,19 @@ details.card.profile-fold > summary::before { content: none; }
 .tp-pill { font-size: 0.72rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--border); color: var(--muted); text-transform: uppercase; }
 .tp-pill.on { background: var(--primary); color: var(--on-primary); }
 .tp-cat { margin: 0.9rem 0 0.15rem; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.tp-case { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); cursor: grab; }
+.tp-case { display: flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0 0.25rem 0.15rem; border-bottom: 1px solid var(--border); cursor: grab; }
 .tp-case:active { cursor: grabbing; }
 .tp-grip { width: 8px; height: 16px; flex: none; opacity: 0.5; background-image: radial-gradient(currentColor 1.2px, transparent 1.3px); background-size: 4px 5px; color: var(--muted); }
-.tp-sw { width: 36px; height: 36px; flex: none; display: grid; place-items: center; background: var(--surface-2); border-radius: 8px; }
+.tp-sw { width: 28px; height: 28px; flex: none; display: grid; place-items: center; background: var(--surface-2); border-radius: 8px; }
 .tp-sw span { display: block; border: 1px solid rgba(0, 0, 0, 0.45); }
 .tp-case-main { flex: 1 1 0; min-width: 0; display: grid; gap: 0.15rem; }
-.tp-case-name { font-size: 0.86rem; font-weight: 600; line-height: 1.3; }
+.tp-case-name { font-size: 0.8rem; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp-case-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.6rem; font-size: 0.76rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tp-lb { display: flex; align-items: center; gap: 0.25rem; font-size: 0.76rem; font-weight: 500; color: var(--muted); }
 .tp-lb input { width: 4.6rem; padding: 0.15rem 0.4rem; font-size: 0.78rem; line-height: 1.5; border-radius: 6px; }
 .tp-count { min-width: 1.6rem; text-align: center; font-size: 0.78rem; font-weight: 700; border-radius: 999px; padding: 0.05rem 0.35rem; color: var(--muted); }
 .tp-count.on { background: var(--primary); color: var(--on-primary); }
-.tp-pm { width: 36px; height: 36px; padding: 0 !important; font-size: 1.05rem !important; flex: none; }
+.tp-pm { width: 32px; height: 32px; padding: 0 !important; font-size: 1.05rem !important; flex: none; }
 .tp-custom { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 0.5rem; }
 .tp-custom label { font-size: 0.78rem; gap: 0.2rem; }
 .tp-custom input { padding: 0.35rem 0.5rem; font-size: 0.86rem; line-height: 1.4; }
@@ -3451,3 +3451,61 @@ details.card.profile-fold > summary::before { content: none; }
 .tp-dot.strap { background: #f5a524; }
 .tp-rrow td { font-style: italic; color: var(--muted); }
 .tp-rrow.strap .tp-link { color: #c98612; }
+
+/* ---- Truck pack: library search, departments, groups that open and close */
+.tp-search { display: grid; gap: 0.2rem; }
+.tp-lib { overflow-x: hidden; }
+.tp-case-meta { gap: 0.1rem 0.45rem; }
+.tp-lb input { width: 3.9rem; padding: 0.05rem 0.35rem; }
+.tp-depts { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.tp-depts button { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 32px; padding: 0 0.65rem; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text); font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+.tp-depts button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.tp-depts button.add { border-style: dashed; color: var(--muted); }
+.tp-depts i, .tp-deptdot i, .tp-dsum i { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
+.tp-deptdot { width: 24px; height: 24px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface); cursor: pointer; }
+.tp-group { display: grid; }
+.tp-ghead { display: flex; align-items: center; gap: 0.45rem; width: 100%; margin-top: 0.15rem; padding: 0.5rem 0.2rem; border: 0; border-bottom: 1px solid var(--border-strong); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.tp-ghead svg { flex: none; color: var(--muted); transition: transform 0.15s; }
+.tp-ghead span { flex: 1 1 0; min-width: 0; font-size: 0.8rem; font-weight: 700; }
+.tp-ghead small { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+.tp-custom .span2 { grid-column: span 2; }
+
+/* ---- Securement and road test */
+.tp-secure { display: flex; flex-wrap: wrap; gap: 0.8rem 1.4rem; padding: 0.85rem 1rem; }
+.tp-secure h2 { margin: 0 0 0.35rem; font-size: 1rem; }
+.tp-secure p { margin: 0 0 0.25rem; font-size: 0.82rem; line-height: 1.45; }
+.tp-secure .good { color: var(--good); } .tp-secure .warn, .tp-warn { color: var(--warn); } .tp-secure .bad { color: var(--bad); }
+.tp-secure-main { flex: 2 1 26rem; min-width: 0; }
+.tp-secure-side { flex: 1 1 15rem; min-width: 0; }
+.tp-road { gap: 0.35rem; margin-top: 0.5rem; }
+.tp-roadout { display: grid; gap: 0.2rem; margin-top: 0.55rem; padding: 0.55rem 0.7rem; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-2); font-size: 0.82rem; }
+.tp-roadout b.good { color: var(--good); } .tp-roadout b.bad { color: var(--bad); }
+.tp-link.warn { color: var(--warn); } .tp-link.bad { color: var(--bad); }
+.tp-dsum { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--border); }
+.tp-dsum i { margin-top: 0.3rem; }
+.tp-dsum span { display: grid; font-size: 0.84rem; }
+.tp-dsum small { color: var(--muted); font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+
+/* ---- Open decks, drop decks and E-track */
+.tp-floor.open, .tp-3dfloor.open { background-color: color-mix(in srgb, #8a6a43 32%, var(--surface-2)); }
+.tp-upper { position: absolute; left: 0; top: 0; box-sizing: border-box; border-right: 3px solid var(--muted); pointer-events: none;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text) 7%, transparent) 0 8px, transparent 8px 16px); }
+.tp-upper span { position: absolute; left: 6px; bottom: 4px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.tp-rail { position: absolute; left: 0; height: 3px; pointer-events: none; background: repeating-linear-gradient(to right, #aab6c3 0 6px, #5b6b7e 6px 8px); }
+.tp-vtrack { position: absolute; top: -6px; bottom: -6px; width: 3px; pointer-events: none; background: repeating-linear-gradient(to bottom, #aab6c3 0 5px, transparent 5px 7px); opacity: 0.7; }
+.tp-band.over { width: 3px !important; background: #f5a524; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); z-index: 4; }
+.tp-item.short { outline: 2px dashed #ffb020; outline-offset: -3px; }
+.tp-edeck { position: absolute; left: 0; bottom: 0; background: color-mix(in srgb, var(--muted) 45%, transparent); box-shadow: inset 0 0 0 1px var(--muted); }
+.tp-erail { position: absolute; left: 0; right: 0; height: 3px; z-index: 1; pointer-events: none; background: repeating-linear-gradient(to right, #8c99a8 0 5px, transparent 5px 7px); }
+.tp-emark.strap.rail { background: #f5a524; }
+.tp-emark.strap.loose { background: repeating-linear-gradient(to top, #ff5252 0 6px, transparent 6px 10px); }
+.tp-slab .tp-face.front, .tp-slab .tp-face.side { background: #2b323c; }
+.tp-slab .tp-face.top { background: #3a4350; color: #e6ebf1; font-size: 9px; display: flex; align-items: center; justify-content: center; box-shadow: none; }
+.tp-slab.cab .tp-face.front, .tp-slab.cab .tp-face.side { background: #262e37; }
+.tp-slab.rail .tp-face.front, .tp-slab.rail .tp-face.side, .tp-slab.rail .tp-face.top { background: #aab6c3; }
+.tp-slab.strap .tp-face.front, .tp-slab.strap .tp-face.side { background: #e0941a; }
+.tp-slab.strap .tp-face.top { background: #f5a524; cursor: pointer; }
+.tp-slab.strap.on .tp-face.top { background: #ffe3a3; }
+.tp-sim { transition: transform 0.9s cubic-bezier(0.55, 0, 0.85, 0.4), opacity 0.9s; }
+.tp-sim.off { opacity: 0.45; }
+@media (prefers-reduced-motion: reduce) { .tp-sim { transition: none; } }

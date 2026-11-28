@@ -7,11 +7,12 @@ import { Banner, Empty } from '@/components/ui';
 import Skeleton from '@/components/Skeleton';
 import { api } from '@/lib/api';
 import { askConfirm, undoRemove, useGone } from '@/components/Toasts';
-import { lbs, r1, type CaseType, type PlanSummary, type Truck } from '@/lib/truckPack';
+import { lbs, r1, DEFAULT_ETRACK, type CaseType, type Department, type PlanSummary, type Truck, type TruckKind } from '@/lib/truckPack';
 
-type Lib = { plans: PlanSummary[]; trucks: Truck[]; cases: CaseType[] };
+type Lib = { plans: PlanSummary[]; trucks: Truck[]; cases: CaseType[]; departments: Department[] };
 type Ev = { id: string; name: string; start_date: string | null };
 type Tab = 'plans' | 'library' | 'trucks';
+const KINDS: Record<TruckKind, string> = { box: 'Box trailers & trucks', flat: 'Flatbeds', step: 'Drop decks' };
 
 function Body() {
   const router = useRouter();
@@ -52,7 +53,7 @@ function Body() {
   return (
     <>
       <h1>Truck pack</h1>
-      <p className="muted">Plan how road cases and speaker carts go into a trailer or box truck: drag and drop, auto-pack, weights and balance, and a printable load sheet for the crew.</p>
+      <p className="muted">Plan how road cases, speaker carts and truss go onto a van trailer, box truck, flatbed or drop deck: drag and drop, auto-pack by department, weights and balance, straps and E-track, a road test, and a printable load sheet for the crew.</p>
       {error && <Banner onClose={() => setError('')}>{error}</Banner>}
       <div className="tabs">
         <button className={tab === 'plans' ? 'active' : ''} onClick={() => setTab('plans')}>Load plans</button>
@@ -67,7 +68,10 @@ function Body() {
             <form className="grid grid-form" onSubmit={create}>
               <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Arena run, truck 1" maxLength={120} /></label>
               <label>Truck<select value={form.truckId} onChange={(e) => setForm({ ...form, truckId: e.target.value })} required>
-                {lib.trucks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                {(['box', 'flat', 'step'] as const).map((kd) => {
+                  const list = lib.trucks.filter((t) => (t.kind ?? 'box') === kd);
+                  return list.length ? <optgroup key={kd} label={KINDS[kd]}>{list.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup> : null;
+                })}
               </select></label>
               <label>Event (optional)<select value={form.eventId} onChange={(e) => setForm({ ...form, eventId: e.target.value })}>
                 <option value="">No event</option>
@@ -132,15 +136,16 @@ function Library({ lib, run }: { lib: Lib; run: (fn: () => Promise<unknown>) => 
       <section className="card">
         <div className="row space">
           <p className="muted small" style={{ margin: 0 }}>Your company’s cases. Sizes are inches (W × L × H), weights pounds. A ~ marks a placeholder weight and * an approximate size; editing them clears the mark. New custom cases can also be added from any load plan.</p>
-          <button className="btn small" onClick={async () => { if (await askConfirm('Add back any built-in road cases and L-Acoustics carts you deleted?', { ok: 'Restore' })) run(() => api('/api/truck-pack/case-types/restore', { body: {} })); }}>Restore built-in cases</button>
+          <button className="btn small" onClick={async () => { if (await askConfirm('Add back any built-in cases, carts, racks, truss and stage decks you deleted?', { ok: 'Restore' })) run(() => api('/api/truck-pack/case-types/restore', { body: {} })); }}>Restore built-in cases</button>
         </div>
       </section>
+      <Departments lib={lib} run={run} />
       {cats.map((cat) => (
         <section className="card" key={cat}>
           <h2>{cat === 'custom' ? 'Custom cases' : cat}</h2>
           <div className="tp-table">
             <table className="tp-edit">
-              <thead><tr><th>Name</th><th>Code</th><th>W</th><th>L</th><th>H</th><th>Weight (lb)</th><th>Color</th><th>Type</th><th /></tr></thead>
+              <thead><tr><th>Name</th><th>Code</th><th>W</th><th>L</th><th>H</th><th>Weight (lb)</th><th>Color</th><th>Department</th><th>Max stack</th><th>Type</th><th /></tr></thead>
               <tbody>
                 {lib.cases.filter((k) => k.category === cat).map((k) => (
                   <tr key={k.id} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) save(k); }}>
@@ -149,6 +154,12 @@ function Library({ lib, run }: { lib: Lib; run: (fn: () => Promise<unknown>) => 
                     {(['width', 'length', 'height'] as const).map((f) => <td key={f}><input type="number" min={0.5} step="any" value={val(k, f)} onChange={(e) => set(k, f, e.target.value)} aria-label={f} style={{ width: '5rem' }} />{f === 'height' && k.sizeEstimated ? ' *' : ''}</td>)}
                     <td><input type="number" min={0} step="any" value={val(k, 'weight')} onChange={(e) => set(k, 'weight', e.target.value)} aria-label="Weight in pounds" style={{ width: '6rem' }} />{k.weightEstimated ? ' ~' : ''}</td>
                     <td><input type="color" value={val(k, 'color')} onChange={(e) => set(k, 'color', e.target.value)} aria-label="Color" style={{ width: '3rem', padding: 2 }} /></td>
+                    <td><select value={k.departmentId ?? ''} aria-label="Department" onChange={(e) => run(() => api(`/api/truck-pack/case-types/${k.id}`, { method: 'PATCH', body: { departmentId: e.target.value || null } }))}>
+                      <option value="">None</option>
+                      {lib.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select></td>
+                    <td><input type="number" min={1} max={60} step={1} defaultValue={k.maxStack ?? ''} key={`ms${k.id}${k.maxStack}`} placeholder="any" aria-label="Most that may be stacked" style={{ width: '4.5rem' }} disabled={k.cart || !k.stackable}
+                      onBlur={(e) => { const v = e.target.value === '' ? null : Math.round(Number(e.target.value)); if (v !== k.maxStack && (v === null || (v >= 1 && v <= 60))) run(() => api(`/api/truck-pack/case-types/${k.id}`, { method: 'PATCH', body: { maxStack: v } })); }} /></td>
                     <td className="small muted">{k.cart ? 'Cart' : k.stackable ? 'Stackable' : 'Don’t stack'}</td>
                     <td><button className="btn small ghost" onClick={async () => { if (await askConfirm(`Delete ${k.name} from the library? Plans that already use it keep their copy.`, { ok: 'Delete', danger: true })) run(() => api(`/api/truck-pack/case-types/${k.id}`, { method: 'DELETE' })); }}>Delete</button></td>
                   </tr>
@@ -158,24 +169,70 @@ function Library({ lib, run }: { lib: Lib; run: (fn: () => Promise<unknown>) => 
           </div>
         </section>
       ))}
-      <p className="small muted">L-Acoustics weights without ~ are the enclosure net weights from L-Acoustics’ spec sheets plus the published chariot weight. Check them against your own gear.</p>
+      <p className="small muted">L-Acoustics weights without ~ are the enclosure net weights from L-Acoustics’ spec sheets plus the published chariot weight; the LA-RAK II AVB is L-Acoustics’ published 223.8 lb with its contents. Tyler GT weights are with legs. Truss weights are empty truss: put in your pre-rigged weight. Check everything against your own gear.</p>
     </>
   );
 }
 
+function Departments({ lib, run }: { lib: Lib; run: (fn: () => Promise<unknown>) => Promise<boolean> }) {
+  const [name, setName] = useState('');
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  return (
+    <section className="card">
+      <h2>Departments</h2>
+      <p className="muted small">Group your gear (Audio, Lighting, Video, Staging…). Each case type has a department; plans can keep each department together on the truck and color the plan by department.</p>
+      <div className="row" style={{ flexWrap: 'wrap', gap: '.5rem' }}>
+        {lib.departments.map((d) => (
+          <span key={d.id} className="row" style={{ gap: '.3rem', padding: '.2rem .35rem', border: '1px solid var(--border-strong)', borderRadius: 999 }}>
+            <input type="color" value={d.color} aria-label={`${d.name} color`} onChange={(e) => run(() => api(`/api/truck-pack/departments/${d.id}`, { method: 'PATCH', body: { color: e.target.value } }))} style={{ width: '1.8rem', height: '1.8rem', padding: 0, border: 0, borderRadius: '50%' }} />
+            <input value={edit[d.id] ?? d.name} aria-label="Department name" maxLength={40} style={{ width: '8rem' }} onChange={(e) => setEdit({ ...edit, [d.id]: e.target.value })}
+              onBlur={() => { const v = (edit[d.id] ?? '').trim(); if (v && v !== d.name) run(() => api(`/api/truck-pack/departments/${d.id}`, { method: 'PATCH', body: { name: v } })).then(() => setEdit((x) => { const n = { ...x }; delete n[d.id]; return n; })); }} />
+            <button className="btn small ghost" disabled={lib.departments.length <= 1} aria-label={`Delete ${d.name}`} onClick={async () => { if (await askConfirm(`Delete the ${d.name} department? Its case types will have no department; plans keep theirs.`, { ok: 'Delete', danger: true })) run(() => api(`/api/truck-pack/departments/${d.id}`, { method: 'DELETE' })); }}>×</button>
+          </span>
+        ))}
+        <form className="row" style={{ gap: '.35rem' }} onSubmit={(e) => { e.preventDefault(); if (name.trim()) run(() => api('/api/truck-pack/departments', { body: { name: name.trim() } })).then((ok) => ok && setName('')); }}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Add a department, e.g. Rigging" aria-label="New department" maxLength={40} />
+          <button className="btn small primary" disabled={!name.trim()}>Add</button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
 function Trucks({ lib, run }: { lib: Lib; run: (fn: () => Promise<unknown>) => Promise<boolean> }) {
-  const blank = { name: '', length: '', width: '', height: '', payload: '' };
+  const blank = { name: '', kind: 'box' as TruckKind, length: '', width: '', height: '', payload: '', upL: '', upH: '', rails: '30, 66', vEvery: '0', depth: '0' };
+  type Row = typeof blank;
   const [add, setAdd] = useState(blank);
-  const [edit, setEdit] = useState<Record<string, typeof blank>>({});
-  const row = (t: Truck) => edit[t.id] ?? { name: t.name, length: String(t.length), width: String(t.width), height: String(t.height), payload: String(t.payload) };
-  const body = (v: typeof blank) => ({ name: v.name.trim(), length: Number(v.length), width: Number(v.width), height: Number(v.height), payload: Math.round(Number(v.payload)) });
+  const [edit, setEdit] = useState<Record<string, Row>>({});
+  const row = (t: Truck): Row => edit[t.id] ?? {
+    name: t.name, kind: t.kind ?? 'box', length: String(t.length), width: String(t.width), height: String(t.height), payload: String(t.payload),
+    upL: t.upperLength == null ? '' : String(t.upperLength), upH: t.upperHeight == null ? '' : String(t.upperHeight),
+    rails: (t.etrack ?? DEFAULT_ETRACK).rails.join(', '), vEvery: String((t.etrack ?? DEFAULT_ETRACK).vEvery), depth: String((t.etrack ?? DEFAULT_ETRACK).depth),
+  };
+  const body = (v: Row) => ({
+    name: v.name.trim(), kind: v.kind, length: Number(v.length), width: Number(v.width), height: Number(v.height), payload: Math.round(Number(v.payload)),
+    ...(v.kind === 'step' ? { upperLength: Number(v.upL) || 132, upperHeight: Number(v.upH) || Math.min(102, Number(v.height)) } : {}),
+    ...(v.kind === 'box' ? { etrack: { rails: v.rails.split(/[\s,]+/).map(Number).filter((h) => h > 0).slice(0, 3), vEvery: Number(v.vEvery) || 0, depth: Math.min(6, Number(v.depth) || 0) } } : {}),
+  });
+  const shapeCells = (v: Row, set: (n: Row) => void) => (
+    <>
+      <td><select value={v.kind} aria-label="Kind" onChange={(e) => set({ ...v, kind: e.target.value as TruckKind })}>
+        <option value="box">Box / van</option><option value="flat">Flatbed</option><option value="step">Drop deck</option>
+      </select></td>
+      <td>{v.kind === 'step'
+        ? <span className="row" style={{ gap: '.25rem' }}><input type="number" min={12} step="any" value={v.upL} placeholder="132" onChange={(e) => set({ ...v, upL: e.target.value })} aria-label="Upper deck length" style={{ width: '4.8rem' }} /><input type="number" min={12} step="any" value={v.upH} placeholder="102" onChange={(e) => set({ ...v, upH: e.target.value })} aria-label="Upper deck max height" style={{ width: '4.8rem' }} /></span>
+        : v.kind === 'box'
+          ? <span className="row" style={{ gap: '.25rem' }}><input value={v.rails} onChange={(e) => set({ ...v, rails: e.target.value })} aria-label="E-track rail heights, inches" placeholder="30, 66" style={{ width: '5.5rem' }} /><input type="number" min={0} step={1} value={v.vEvery} onChange={(e) => set({ ...v, vEvery: e.target.value })} aria-label="Vertical E-track every (ft)" style={{ width: '3.6rem' }} /><input type="number" min={0} step={0.125} value={v.depth} onChange={(e) => set({ ...v, depth: e.target.value })} aria-label="Surface-mount depth (in)" style={{ width: '3.6rem' }} /></span>
+          : <span className="muted small">—</span>}</td>
+    </>
+  );
   return (
     <>
       <section className="card">
         <p className="muted small">Inside sizes in inches and the payload limit in pounds. The starting values are typical, not your fleet’s: measure your trucks and put in your real numbers. Changing a truck doesn’t move plans already made; each plan keeps the size it was packed for.</p>
         <div className="tp-table">
           <table className="tp-edit">
-            <thead><tr><th>Name</th><th>Length</th><th>Width</th><th>Height</th><th>Payload (lb)</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Kind</th><th>Upper deck L · H / E-track rails · vertical ft · depth</th><th>Length</th><th>Width</th><th>Height</th><th>Payload (lb)</th><th /></tr></thead>
             <tbody>
               {lib.trucks.map((t) => {
                 const v = row(t);
@@ -183,6 +240,7 @@ function Trucks({ lib, run }: { lib: Lib; run: (fn: () => Promise<unknown>) => P
                 return (
                   <tr key={t.id}>
                     <td><input value={v.name} onChange={(e) => setEdit({ ...edit, [t.id]: { ...v, name: e.target.value } })} aria-label="Truck name" maxLength={80} /></td>
+                    {shapeCells(v, (n) => setEdit({ ...edit, [t.id]: n }))}
                     {(['length', 'width', 'height', 'payload'] as const).map((f) => (
                       <td key={f}><input type="number" min={1} step="any" value={v[f]} onChange={(e) => setEdit({ ...edit, [t.id]: { ...v, [f]: e.target.value } })} aria-label={f} style={{ width: '6.5rem' }} /></td>
                     ))}
@@ -194,7 +252,8 @@ function Trucks({ lib, run }: { lib: Lib; run: (fn: () => Promise<unknown>) => P
                 );
               })}
               <tr>
-                <td><input value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} placeholder="Add a truck, e.g. 48' trailer" aria-label="New truck name" maxLength={80} /></td>
+                <td><input value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} placeholder="Add a truck, e.g. 40' flatbed" aria-label="New truck name" maxLength={80} /></td>
+                {shapeCells(add, setAdd)}
                 {(['length', 'width', 'height', 'payload'] as const).map((f) => (
                   <td key={f}><input type="number" min={1} step="any" value={add[f]} onChange={(e) => setAdd({ ...add, [f]: e.target.value })} aria-label={`New truck ${f}`} style={{ width: '6.5rem' }} /></td>
                 ))}
@@ -203,7 +262,8 @@ function Trucks({ lib, run }: { lib: Lib; run: (fn: () => Promise<unknown>) => P
             </tbody>
           </table>
         </div>
-        <p className="small muted">Inside length × width × height, e.g. a 53&apos; dry van is often about 630 × 100 × 108 and a 26&apos; box truck about 312 × 96 × 96 ({r1(312 / 12)} ft).</p>
+        <p className="small muted">Box units: inside length × width × height, e.g. a 53&apos; dry van is often about 630 × 100 × 108 and a 26&apos; box truck about 312 × 96 × 96 ({r1(312 / 12)} ft), with E-track rail heights from the floor. Flatbeds and drop decks: deck length and width and the legal freight height (often 8&apos;6&quot; on a flatbed; on a drop deck about 10&apos; over the lower deck and 8&apos;6&quot; over the upper deck at the nose).</p>
+        <button className="btn small" onClick={() => run(() => api('/api/truck-pack/trucks/restore', { body: {} }))}>Add standard trucks</button>
       </section>
     </>
   );

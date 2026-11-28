@@ -7,12 +7,14 @@ test('truck pack: build a load plan and download the load sheet', async ({ page 
   await page.addLocatorHandler(page.getByRole('dialog', { name: 'Turn on shift alerts' }), async (d) => { await d.getByRole('button', { name: 'Not now' }).click(); });
   await newCompany(page);
   await page.goto('/truck-pack');
-  await expect(page.getByText('Plan how road cases and speaker carts go into a trailer')).toBeVisible();
+  await expect(page.getByText('Plan how road cases, speaker carts and truss go onto')).toBeVisible();
 
   await page.getByLabel('Name').first().fill('Arena run');
   await page.getByRole('button', { name: 'Create and open' }).click();
   await page.waitForURL(/\/truck-pack\/[0-9a-f-]{36}$/);
   await expect(page.getByLabel('Load plan name')).toHaveValue('Arena run');
+  // case groups start closed so the whole library fits; open them all
+  await page.getByRole('button', { name: 'Open all' }).click();
 
   // + places a case; a second one stacks on the first (auto-stack is on)
   await page.getByRole('button', { name: 'Add one Full standard case' }).click();
@@ -102,7 +104,7 @@ test('truck pack: build a load plan and download the load sheet', async ({ page 
 
   // the 3D view draws every stack
   await page.getByRole('button', { name: '3D', exact: true }).click();
-  await expect(page.locator('.tp-box:not(.rb)')).toHaveCount(4);
+  await expect(page.locator('.tp-box.tp-sim')).toHaveCount(4);
   await expect(page.locator('.tp-box.rb').first()).toBeAttached();
   // move around the trailer: a preset, then drag to orbit
   await page.getByRole('button', { name: 'From the doors' }).click();
@@ -117,6 +119,42 @@ test('truck pack: build a load plan and download the load sheet', async ({ page 
   if (process.env.TP_SHOTS) await page.screenshot({ path: `${process.env.TP_SHOTS}/truck-3d.png`, fullPage: true });
   await page.getByRole('button', { name: 'Plan + side' }).click();
   if (process.env.TP_SHOTS) await page.screenshot({ path: `${process.env.TP_SHOTS}/truck-plan.png`, fullPage: true });
+
+  // search finds the truss; departments filter the library
+  await page.getByLabel('Find a case').fill('tyler gt 10');
+  await expect(page.locator('.tp-case:not(.tp-rcase)')).toHaveCount(2); // GT 10' and GT-V 10'
+  await page.getByLabel('Find a case').fill('');
+  await page.locator('.tp-depts').getByRole('button', { name: 'Audio' }).click();
+  await expect(page.locator('.tp-case', { hasText: 'LA-RAK II AVB' })).toBeVisible();
+  await expect(page.locator('.tp-case', { hasText: 'Tyler GT 10' })).toHaveCount(0);
+  await page.locator('.tp-depts').getByRole('button', { name: 'All' }).click();
+  await page.getByRole('button', { name: 'Department', exact: true }).click();
+  await expect(page.locator('.tp-dsum').first()).toBeVisible();
+
+  // a flatbed: straps go over the load, the FMCSA minimum is placed, and a road test shows what moves
+  await page.getByLabel('Truck', { exact: true }).selectOption({ label: "53' flatbed" });
+  const tiesTile = page.locator('.tp-stat').filter({ has: page.locator('span', { hasText: /^Tiedowns$/ }) });
+  await expect(tiesTile).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Securement · open deck' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove all' }).click();
+  await page.getByRole('button', { name: 'Hard acceleration' }).click();
+  await expect(page.locator('.tp-roadout')).toContainText('leave');
+  await page.getByRole('button', { name: 'Plan + side' }).click();
+  await page.getByRole('button', { name: 'Place FMCSA minimum tiedowns' }).click();
+  await expect(tiesTile.locator('b')).not.toHaveText('0');
+  await expect(page.locator('.tp-stat', { hasText: 'Issues' })).toContainText('0 overlapping');
+  // a drop deck has an upper deck at the nose
+  await page.getByLabel('Truck', { exact: true }).selectOption({ label: "53' drop deck (step deck)" });
+  await expect(page.locator('.tp-upper')).toBeVisible();
+  await expect(page.locator('.tp-stat', { hasText: 'Issues' })).toContainText('0 overlapping');
+  if (process.env.TP_SHOTS) {
+    await page.screenshot({ path: `${process.env.TP_SHOTS}/drop-plan.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Hard brake' }).click();
+    await page.waitForTimeout(1200);
+    await page.locator('.tp-3dwrap').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.TP_SHOTS}/drop-3d.png` });
+    await page.getByRole('button', { name: 'Plan + side' }).click();
+  }
 
   // the load sheet downloads as a PDF
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download PDF' }).click()]);
